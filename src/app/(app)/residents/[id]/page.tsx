@@ -1,15 +1,16 @@
 import Link from "next/link";
 import {PendingSubmitButton} from "@/components/pending-submit-button";
+import {ConfirmSubmitButton} from "@/components/confirm-submit-button";
 import {notFound} from "next/navigation";
-import {ArrowLeft,CalendarDays,FileKey2,Phone,UserRound} from "lucide-react";
+import {ArrowLeft,CalendarDays,FileKey2,Phone,Trash2,UserRound} from "lucide-react";
 import {db} from "@/lib/db";
-import {assignBedAction,setResidentStatusAction} from "@/app/actions";
+import {assignBedAction,deleteMovedOutResidentAction,setResidentStatusAction} from "@/app/actions";
 import {dateInIndia,inr,initials} from "@/lib/format";
 import {DocumentRow,DocumentUpload} from "@/components/document-upload";
 export const dynamic="force-dynamic";
 export default async function ResidentDetailPage({params}:{params:Promise<{id:string}>}) {
  const {id}=await params;
- const resident=await db.resident.findUnique({where:{id},include:{property:true,bed:{include:{room:true}},documents:{orderBy:{createdAt:"desc"}}}});
+ const resident=await db.resident.findUnique({where:{id},include:{property:true,bed:{include:{room:true}},documents:{select:{id:true,originalName:true,category:true,byteSize:true,createdAt:true},orderBy:{createdAt:"desc"}}}});
  if(!resident)notFound();
  const availableBeds=await db.bed.findMany({where:{room:{propertyId:resident.propertyId},resident:null},include:{room:true},orderBy:{room:{roomNumber:"asc"}}});
  return <main className="page-content"><div className="page-heading"><div><div className="eyebrow">RESIDENT RECORD · {resident.property.code}</div><h1 className="page-title">{resident.fullName}</h1><p className="page-description">{resident.property.name} · Resident since {dateInIndia(resident.moveInAt)}</p></div><Link href="/residents" className="btn btn-secondary"><ArrowLeft/> All residents</Link></div>
@@ -25,7 +26,7 @@ export default async function ResidentDetailPage({params}:{params:Promise<{id:st
    <section className="panel"><div className="panel-header"><div className="panel-title">Stay and rent</div><CalendarDays style={{width:17,color:"#6571d1"}}/></div><div className="panel-body"><div className="detail-list"><Detail label="Move-in date" value={dateInIndia(resident.moveInAt)}/><Detail label="Next rent date" value={"Day "+resident.rentDueDay+" each month"}/><Detail label="Resident status" value={resident.status==="ACTIVE"?"Currently staying":resident.status==="NOTICE_GIVEN"?"Notice period":"Moved out"}/></div><Link href="/rent" className="btn btn-secondary full-mobile" style={{marginTop:15,width:"100%"}}>Open rent ledger</Link></div></section>
    {!resident.bed&&resident.status==="ACTIVE"&&availableBeds.length>0&&<section className="panel"><div className="panel-header"><div><div className="panel-title">Assign a bed</div><div className="panel-subtitle">Vacant beds in {resident.property.name}</div></div></div><div className="panel-body"><form action={assignBedAction} className="form-field"><input type="hidden" name="residentId" value={resident.id}/><label>Choose a bed</label><select className="select-control" name="bedId" required><option value="" disabled>Select room and bed</option>{availableBeds.map(b=><option value={b.id} key={b.id}>Room {b.room.roomNumber} · {b.label}</option>)}</select><PendingSubmitButton pendingLabel="Assigning bed…" style={{marginTop:11}}>Assign bed</PendingSubmitButton></form></div></section>}
    <section className="panel"><div className="panel-header"><div><div className="panel-title">Update stay status</div><div className="panel-subtitle">Moving out releases the assigned bed.</div></div></div><div className="panel-body"><form action={setResidentStatusAction} className="content-stack"><input type="hidden" name="residentId" value={resident.id}/><select name="status" defaultValue={resident.status} className="select-control"><option value="ACTIVE">Active</option><option value="NOTICE_GIVEN">Notice given</option><option value="MOVED_OUT">Moved out</option></select><PendingSubmitButton pendingLabel="Saving status…" className="btn btn-secondary">Save status</PendingSubmitButton></form></div></section>
-  </aside></div>
+   {resident.status==="MOVED_OUT"&&<section className="panel"><div className="panel-header"><div><div className="panel-title">Remove former resident</div><div className="panel-subtitle">Delete the resident and their saved records.</div></div></div><div className="panel-body"><form action={deleteMovedOutResidentAction}><input type="hidden" name="residentId" value={resident.id}/><ConfirmSubmitButton pendingLabel="Deleting resident…" className="btn btn-danger" confirmMessage="Permanently delete this former resident, their ID documents, photos, and rent history? Their bed will be available again. This cannot be undone."><Trash2/> Delete resident record</ConfirmSubmitButton></form></div></section>}  </aside></div>
  </main>;
 }
 function Detail({label,value}:{label:string;value:string}){return <div className="detail-row"><span>{label}</span><strong>{value}</strong></div>}

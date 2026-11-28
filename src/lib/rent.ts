@@ -30,5 +30,5 @@ export async function ensureUpcomingRentCycles() {
    if(offset===0||periodOf(due)===currentPeriod||due>=start&&due<end)rows.push({residentId:resident.id,period:periodOf(due),dueAt:due,amountDue:resident.monthlyRent});
   }
  }
- for(const row of rows)await db.rentPayment.upsert({where:{residentId_period:{residentId:row.residentId,period:row.period}},update:{},create:row});
+ if(rows.length)await db.$transaction(rows.map(row=>db.rentPayment.upsert({where:{residentId_period:{residentId:row.residentId,period:row.period}},update:{},create:row})));
 }

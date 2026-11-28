@@ -279,3 +279,20 @@ export async function assignBedAction(formData:FormData) {
 
 
 
+
+export async function deleteMovedOutResidentAction(formData:FormData) {
+  const owner=await ownerOrRedirect();
+  const residentId=String(formData.get("residentId")??"");
+  if(!residentId)throw new Error("Choose a resident to delete.");
+  const propertyId=await db.$transaction(async tx=>{
+    const resident=await tx.resident.findUnique({where:{id:residentId},select:{id:true,fullName:true,status:true,propertyId:true,bedId:true}});
+    if(!resident)throw new Error("Resident record not found.");
+    if(resident.status!=="MOVED_OUT")throw new Error("Mark the resident as moved out before deleting their record.");
+    if(resident.bedId)await tx.resident.update({where:{id:residentId},data:{bedId:null}});
+    await tx.resident.delete({where:{id:residentId}});
+    await tx.auditEvent.create({data:{ownerId:owner.id,action:"RESIDENT_DELETED",entityType:"Resident",entityId:resident.id,metadata:resident.fullName}});
+    return resident.propertyId;
+  });
+  revalidatePath("/residents");revalidatePath("/rooms");revalidatePath("/properties");revalidatePath("/properties/"+propertyId);revalidatePath("/dashboard");revalidatePath("/documents");revalidatePath("/rent");
+  redirect("/residents?deleted=1");
+}
