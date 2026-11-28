@@ -1,0 +1,2 @@
+import {Link2} from "lucide-react";
+export default function ExpiredPage(){return <main className="public-page"><section className="public-card"><div className="login-brand"><span className="kng-mark">K</span><strong className="kng-brand-name">KNG</strong></div><div className="login-heading"><h1>This form link is no longer active</h1><p>Ask the KNG PG owner for a fresh application link.</p></div><div className="notice-box"><Link2/>The link may have expired or already been submitted.</div></section></main>}

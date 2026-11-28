@@ -1,0 +1,196 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("LOCAL_DATABASE_URL")
+}
+
+model LoginAttempt {
+  email        String   @id
+  failureCount Int      @default(0)
+  blockedUntil DateTime?
+  updatedAt    DateTime @updatedAt
+}
+
+model Owner {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String   @default("PG Owner")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  auditEvents  AuditEvent[]
+}
+
+model Property {
+  id            String   @id @default(cuid())
+  name          String
+  code          String   @unique
+  address       String?
+  contactPhone  String?
+  rooms         Room[]
+  residents     Resident[]
+  applications  AdmissionRequest[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@index([name])
+}
+
+model Room {
+  id           String   @id @default(cuid())
+  propertyId   String
+  property     Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomNumber   String
+  floor        Int?
+  monthlyRent  Int      @default(0)
+  beds         Bed[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  @@unique([propertyId, roomNumber])
+  @@index([propertyId])
+}
+
+model Bed {
+  id         String     @id @default(cuid())
+  roomId     String
+  room       Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  label      String
+  resident   Resident?
+  createdAt  DateTime   @default(now())
+  @@unique([roomId, label])
+  @@index([roomId])
+}
+
+model Resident {
+  id               String     @id @default(cuid())
+  propertyId       String
+  property         Property   @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  bedId            String?    @unique
+  bed              Bed?       @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  fullName         String
+  phone            String
+  email            String?
+  emergencyName    String?
+  emergencyPhone   String?
+  moveInAt         DateTime
+  moveOutAt        DateTime?
+  rentDueDay       Int
+  monthlyRent      Int
+  securityDeposit  Int        @default(0)
+  status           String       @default("ACTIVE")
+  notes            String?
+  documents        ResidentDocument[]
+  payments         RentPayment[]
+  reminders        RentReminder[]
+  application      AdmissionRequest?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  @@index([propertyId, status])
+  @@index([fullName])
+  @@index([phone])
+  @@index([rentDueDay, status])
+}
+
+model ResidentDocument {
+  id           String   @id @default(cuid())
+  residentId   String
+  resident     Resident @relation(fields: [residentId], references: [id], onDelete: Cascade)
+  category     String
+  originalName String
+  mimeType     String
+  byteSize     Int
+  encryptedContent String
+  iv           String
+  authTag      String
+  createdAt    DateTime @default(now())
+  @@index([residentId])
+}
+
+model RentPayment {
+  id          String   @id @default(cuid())
+  residentId  String
+  resident    Resident @relation(fields: [residentId], references: [id], onDelete: Cascade)
+  period      String
+  dueAt       DateTime
+  amountDue   Int
+  amountPaid  Int      @default(0)
+  paidAt      DateTime?
+  paymentMode String?
+  reference   String?
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([residentId, period])
+  @@index([dueAt, paidAt])
+}
+
+model AdmissionRequest {
+  id                String   @id @default(cuid())
+  propertyId        String?
+  property          Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  tokenHash         String   @unique
+  expiresAt         DateTime
+  status            String   @default("OPEN")
+  consentedAt       DateTime?
+  fullName          String?
+  phone             String?
+  email             String?
+  emergencyName     String?
+  emergencyPhone    String?
+  preferredMoveIn   DateTime?
+  documentEncryptedContent String?
+  documentIv String?
+  documentAuthTag String?
+  photoEncryptedContent String?
+  photoIv String?
+  photoAuthTag String?
+  photoName String?
+  photoMimeType String?
+  photoByteSize Int?
+  documentName      String?
+  documentMimeType  String?
+  documentByteSize  Int?
+  reviewedAt        DateTime?
+  residentId        String?  @unique
+  resident          Resident? @relation(fields: [residentId], references: [id], onDelete: SetNull)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([status, createdAt])
+}
+
+model RentReminder {
+  id           String   @id @default(cuid())
+  residentId   String
+  resident     Resident @relation(fields: [residentId], references: [id], onDelete: Cascade)
+  period       String
+  channel      String
+  scheduledFor DateTime
+  sentAt       DateTime?
+  status       String   @default("PENDING")
+  error        String?
+  @@unique([residentId, period, channel])
+  @@index([status, scheduledFor])
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  ownerId    String?
+  owner      Owner?   @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
+
+
+
+
+
+

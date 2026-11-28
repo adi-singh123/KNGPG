@@ -1,0 +1,284 @@
+"use server";
+
+import { randomBytes, createHash } from "node:crypto";
+import { compare } from "bcryptjs";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import {periodOf} from "@/lib/rent";
+import {cleanFileName,detectAllowedMime,detectImageMime,encryptDocument} from "@/lib/crypto";
+import { createOwnerSession, endOwnerSession, getOwnerSession } from "@/lib/auth";
+
+export type LoginState = { error?: string };
+export async function loginAction(_: LoginState, formData: FormData): Promise<LoginState> {
+  const parsed = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(200) }).safeParse({
+    email: formData.get("email"), password: formData.get("password"),
+  });
+  if (!parsed.success) return { error: "Enter a valid email and password." };
+  const email = parsed.data.email.trim().toLowerCase();
+  const attempt = await db.loginAttempt.findUnique({ where: { email } });
+  if (attempt?.blockedUntil && attempt.blockedUntil > new Date()) return { error: "Too many attempts. Try again in 15 minutes." };
+  const owner = await db.owner.findUnique({ where: { email } });
+  const ok = owner ? await compare(parsed.data.password, owner.passwordHash) : false;
+  if (!ok) {
+    const failures = (attempt?.failureCount ?? 0) + 1;
+    await db.loginAttempt.upsert({
+      where: { email },
+      create: { email, failureCount: failures, blockedUntil: failures >= 5 ? new Date(Date.now() + 15 * 60_000) : null },
+      update: { failureCount: failures, blockedUntil: failures >= 5 ? new Date(Date.now() + 15 * 60_000) : null },
+    });
+    return { error: "The email or password doesn't match." };
+  }
+  await db.loginAttempt.deleteMany({ where: { email } });
+  if(!owner)return {error:"The email or password does not match."};
+  await createOwnerSession(owner);
+  redirect("/dashboard");
+}
+
+export async function logoutAction() {
+  await endOwnerSession();
+  redirect("/login");
+}
+
+async function ownerOrRedirect() {
+  const owner = await getOwnerSession();
+  if (!owner) redirect("/login");
+  return owner;
+}
+
+export async function createPropertyAction(formData: FormData) {
+  const owner = await ownerOrRedirect();
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(80),
+    code: z.string().trim().min(2).max(24).regex(/^[a-zA-Z0-9-]+$/),
+    address: z.string().trim().max(240).optional(),
+    contactPhone: z.string().trim().max(24).optional(),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) throw new Error("Please check the property details.");
+  await db.property.create({ data: { ...parsed.data, code: parsed.data.code.toUpperCase() } });
+  await db.auditEvent.create({ data: { ownerId: owner.id, action: "PROPERTY_CREATED", entityType: "Property" } });
+  revalidatePath("/dashboard"); revalidatePath("/properties");
+  redirect("/properties?created=1");
+}
+
+export async function createRoomAction(formData: FormData) {
+  const owner = await ownerOrRedirect();
+  const parsed = z.object({
+    propertyId: z.string().min(1),
+    roomNumber: z.string().trim().min(1).max(20),
+    floor: z.coerce.number().int().min(0).max(100).optional(),
+    monthlyRent: z.coerce.number().int().min(0).max(1_000_000),
+    moveInPayment: z.coerce.number().int().min(0).max(1_000_000),
+    moveInPaymentMode: z.enum(["BANK","CASH","UPI","OTHER"]),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) throw new Error("Please enter a room number and rent.");
+  const property = await db.property.findUnique({ where: { id: parsed.data.propertyId } });
+  if (!property) throw new Error("Choose a PG property.");
+  await db.room.create({
+    data: {
+      propertyId: property.id,
+      roomNumber: parsed.data.roomNumber,
+      floor: parsed.data.floor,
+      monthlyRent: parsed.data.monthlyRent,
+      beds: { create: [{ label: "Bed 1" }, { label: "Bed 2" }] },
+    },
+  });
+  await db.auditEvent.create({ data: { ownerId: owner.id, action: "ROOM_CREATED", entityType: "Room", metadata: property.name } });
+  revalidatePath("/rooms"); revalidatePath("/dashboard");
+  redirect("/rooms?created=1");
+}
+
+export async function createResidentAction(formData: FormData) {
+  const owner = await ownerOrRedirect();
+  const parsed = z.object({
+    fullName: z.string().trim().min(2).max(100),
+    phone: z.string().trim().min(7).max(24),
+    email: z.union([z.string().email().max(254), z.literal("")]),
+    propertyId: z.string().min(1),
+    bedId: z.union([z.string().min(1), z.literal("")]),
+    moveInAt: z.coerce.date(),
+    rentDueDay: z.coerce.number().int().min(1).max(31),
+    monthlyRent: z.coerce.number().int().min(0).max(1_000_000),
+    moveInPayment: z.coerce.number().int().min(0).max(1_000_000),
+    moveInPaymentMode: z.enum(["BANK","CASH","UPI","OTHER"]),
+    securityDeposit: z.coerce.number().int().min(0).max(2_000_000),
+    emergencyName: z.string().trim().max(100).optional(),
+    emergencyPhone: z.string().trim().max(24).optional(),
+    notes: z.string().trim().max(1000).optional(),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) throw new Error("Please check the resident details.");
+  if(parsed.data.moveInPayment>parsed.data.monthlyRent)throw new Error("Move-in rent payment cannot exceed monthly rent.");
+  const photo=formData.get("residentPhoto");
+  const identity=formData.get("identityProof");
+  if(!(photo instanceof File)||photo.size===0)throw new Error("Add the resident photo.");
+  if(!(identity instanceof File)||identity.size===0)throw new Error("Add the Aadhaar photo or scan.");
+  if(photo.size>2*1024*1024||identity.size>5*1024*1024)throw new Error("Resident photo must be up to 2 MB and ID proof up to 5 MB.");
+  const photoBytes=Buffer.from(await photo.arrayBuffer());
+  const identityBytes=Buffer.from(await identity.arrayBuffer());
+  const photoMime=detectImageMime(photoBytes);
+  const identityMime=detectAllowedMime(identityBytes);
+  if(!photoMime)throw new Error("Resident photo must be a valid JPEG, PNG, or HEIC image.");
+  if(!identityMime)throw new Error("ID proof must be a valid JPEG, PNG, HEIC image, or PDF.");
+  const photoEncrypted=encryptDocument(photoBytes);
+  const identityEncrypted=encryptDocument(identityBytes);
+  const uploads=[
+    {category:"RESIDENT_PHOTO",originalName:cleanFileName(photo.name),mimeType:photoMime,byteSize:photoBytes.length,encryptedContent:photoEncrypted.content,iv:photoEncrypted.iv,authTag:photoEncrypted.authTag},
+    {category:"IDENTITY_PROOF",originalName:cleanFileName(identity.name),mimeType:identityMime,byteSize:identityBytes.length,encryptedContent:identityEncrypted.content,iv:identityEncrypted.iv,authTag:identityEncrypted.authTag},
+  ];
+  if (parsed.data.bedId) {
+    const bed = await db.bed.findUnique({ where: { id: parsed.data.bedId }, include: { room: true, resident: true } });
+    if (!bed || bed.room.propertyId !== parsed.data.propertyId || bed.resident) throw new Error("That bed is not available at the selected PG.");
+  }
+  const resident = await db.resident.create({
+    data: {
+      fullName: parsed.data.fullName,
+      phone: parsed.data.phone,
+      email: parsed.data.email || null,
+      propertyId: parsed.data.propertyId,
+      bedId: parsed.data.bedId || null,
+      moveInAt: parsed.data.moveInAt,
+      rentDueDay: parsed.data.rentDueDay,
+      monthlyRent: parsed.data.monthlyRent,
+      securityDeposit: parsed.data.securityDeposit,
+      emergencyName: parsed.data.emergencyName || null,
+      emergencyPhone: parsed.data.emergencyPhone || null,
+      notes: parsed.data.notes || null,
+      documents:{create:uploads},
+      payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:parsed.data.moveInPayment>0?parsed.data.moveInPaymentMode:null}},
+    },
+    include:{payments:{select:{id:true}}},
+  });
+  await db.auditEvent.create({ data: { ownerId: owner.id, action: "RESIDENT_CREATED", entityType: "Resident", entityId: resident.id } });
+  if(parsed.data.moveInPayment>0)await db.auditEvent.create({data:{ownerId:owner.id,action:"MOVE_IN_RENT_RECORDED",entityType:"RentPayment",entityId:resident.payments[0]?.id}});
+  revalidatePath("/residents"); revalidatePath("/rooms"); revalidatePath("/dashboard"); revalidatePath("/rent");
+  redirect("/residents?created=1");
+}
+
+export async function markPaymentPaidAction(formData: FormData) {
+  const owner = await ownerOrRedirect();
+  const paymentId = String(formData.get("paymentId") ?? "");
+  const amount = Number(formData.get("amountPaid"));
+  const bankReceived = formData.get("bankReceived") === "yes";
+  const mode = bankReceived ? "BANK" : String(formData.get("paymentMode") ?? "");
+  if (!paymentId || !Number.isInteger(amount) || amount < 0 || !["CASH", "UPI", "BANK", "OTHER"].includes(mode)) throw new Error("Check payment details.");
+  const payment = await db.rentPayment.findUnique({ where: { id: paymentId } });
+  if (!payment) throw new Error("Rent entry not found.");
+  if(amount>payment.amountDue)throw new Error("The payment cannot be greater than the amount due.");
+  await db.rentPayment.update({ where: { id: paymentId }, data: { amountPaid: amount, paidAt: amount >= payment.amountDue ? new Date() : null, paymentMode: mode } });
+  await db.auditEvent.create({ data: { ownerId: owner.id, action: "RENT_RECORDED", entityType: "RentPayment", entityId: paymentId } });
+  revalidatePath("/rent"); revalidatePath("/dashboard");
+}
+
+export async function createAdmissionLinkAction(_: { link?: string; error?: string }, formData: FormData) {
+  await ownerOrRedirect();
+  const propertyId = String(formData.get("propertyId") ?? "");
+  const expiresInDays = Number(formData.get("expiresInDays") ?? 14);
+  if (!propertyId || !Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 30) return { error: "Choose a PG and a link expiry between 1 and 30 days." };
+  if (!await db.property.findUnique({ where: { id: propertyId } })) return { error: "PG property not found." };
+  const token = randomBytes(32).toString("base64url");
+  await db.admissionRequest.create({
+    data: { propertyId, tokenHash: createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + expiresInDays * 86400_000) },
+  });
+  const base = process.env.APP_BASE_URL ?? "http://localhost:3000";
+  revalidatePath("/applications");
+  return { link: base + "/apply/" + token };
+}
+export async function submitAdmissionAction(formData: FormData) {
+  const token=String(formData.get("token")??"");
+  const hash=createHash("sha256").update(token).digest("hex");
+  const request=await db.admissionRequest.findUnique({where:{tokenHash:hash}});
+  if(!request||request.expiresAt<new Date()||request.status!=="OPEN") redirect("/apply/expired");
+  const parsed=z.object({
+    fullName:z.string().trim().min(2).max(100),
+    phone:z.string().trim().min(7).max(24),
+    email:z.union([z.string().email().max(254),z.literal("")]),
+    emergencyName:z.string().trim().min(2).max(100),
+    emergencyPhone:z.string().trim().min(7).max(24),
+    preferredMoveIn:z.coerce.date(),
+  }).safeParse(Object.fromEntries(formData));
+  if(!parsed.success) throw new Error("Please check the form and enter valid contact details.");
+  const photo=formData.get("residentPhoto"), proof=formData.get("identityProof");
+  if(formData.get("consent")!=="on") throw new Error("Confirm that your details and files may be shared with the KNG PG owner.");
+  if(!(photo instanceof File)||!(proof instanceof File)||photo.size===0||proof.size===0) throw new Error("Add a resident photo and one identity proof document.");
+  const photoBytes=Buffer.from(await photo.arrayBuffer()), proofBytes=Buffer.from(await proof.arrayBuffer());
+  if(photoBytes.length>2*1024*1024||proofBytes.length>5*1024*1024) throw new Error("Photo must be under 2 MB and identity proof under 5 MB.");
+  const photoMime=detectImageMime(photoBytes), proofMime=detectAllowedMime(proofBytes);
+  if(!photoMime||!proofMime) throw new Error("Use a JPEG, PNG, HEIC photo and a JPEG, PNG, HEIC or PDF identity proof.");
+  const encryptedPhoto=encryptDocument(photoBytes), encryptedProof=encryptDocument(proofBytes);
+  await db.admissionRequest.update({where:{id:request.id},data:{
+    status:"SUBMITTED",consentedAt:new Date(),fullName:parsed.data.fullName,phone:parsed.data.phone,email:parsed.data.email||null,
+    emergencyName:parsed.data.emergencyName,emergencyPhone:parsed.data.emergencyPhone,preferredMoveIn:parsed.data.preferredMoveIn,
+    photoEncryptedContent:encryptedPhoto.content,photoIv:encryptedPhoto.iv,photoAuthTag:encryptedPhoto.authTag,
+    photoName:cleanFileName(photo.name),photoMimeType:photoMime,photoByteSize:photoBytes.length,
+    documentEncryptedContent:encryptedProof.content,documentIv:encryptedProof.iv,documentAuthTag:encryptedProof.authTag,
+    documentName:cleanFileName(proof.name),documentMimeType:proofMime,documentByteSize:proofBytes.length,
+  }});
+  redirect("/apply/received");
+}
+
+export async function approveAdmissionAction(formData:FormData) {
+  const owner=await ownerOrRedirect();
+  const requestId=String(formData.get("requestId")??"");
+  const request=await db.admissionRequest.findUnique({where:{id:requestId}});
+  if(!request||request.status!=="SUBMITTED"||!request.fullName||!request.phone||!request.propertyId) throw new Error("This admission form is not ready to approve.");
+  const monthlyRent=Number(formData.get("monthlyRent")??0);
+  const rentDueDay=Number(formData.get("rentDueDay")??request.preferredMoveIn?.getDate()??1);
+  const bedId=String(formData.get("bedId")??"");
+  if(!Number.isInteger(monthlyRent)||monthlyRent<0||monthlyRent>1000000||!Number.isInteger(rentDueDay)||rentDueDay<1||rentDueDay>31) throw new Error("Enter a valid rent amount and due day.");
+  if(bedId){const bed=await db.bed.findUnique({where:{id:bedId},include:{room:true,resident:true}});if(!bed||bed.room.propertyId!==request.propertyId||bed.resident)throw new Error("Choose an available bed at the selected PG.");}
+  const created=await db.$transaction(async tx=>{
+    const resident=await tx.resident.create({data:{
+      fullName:request.fullName!,phone:request.phone!,email:request.email,propertyId:request.propertyId!,bedId:bedId||null,
+      moveInAt:request.preferredMoveIn??new Date(),rentDueDay,
+      monthlyRent,securityDeposit:0,emergencyName:request.emergencyName,emergencyPhone:request.emergencyPhone,
+    }});
+    if(request.photoEncryptedContent&&request.photoIv&&request.photoAuthTag&&request.photoName&&request.photoMimeType&&request.photoByteSize) await tx.residentDocument.create({data:{
+      residentId:resident.id,category:"RESIDENT_PHOTO",originalName:request.photoName,mimeType:request.photoMimeType,byteSize:request.photoByteSize,
+      encryptedContent:request.photoEncryptedContent,iv:request.photoIv,authTag:request.photoAuthTag,
+    }});
+    if(request.documentEncryptedContent&&request.documentIv&&request.documentAuthTag&&request.documentName&&request.documentMimeType&&request.documentByteSize) await tx.residentDocument.create({data:{
+      residentId:resident.id,category:"IDENTITY_PROOF",originalName:request.documentName,mimeType:request.documentMimeType,byteSize:request.documentByteSize,
+      encryptedContent:request.documentEncryptedContent,iv:request.documentIv,authTag:request.documentAuthTag,
+    }});
+    await tx.admissionRequest.update({where:{id:request.id},data:{status:"APPROVED",reviewedAt:new Date(),residentId:resident.id,photoEncryptedContent:null,photoIv:null,photoAuthTag:null,documentEncryptedContent:null,documentIv:null,documentAuthTag:null}});
+    await tx.auditEvent.create({data:{ownerId:owner.id,action:"ADMISSION_APPROVED",entityType:"AdmissionRequest",entityId:request.id}});
+    return resident;
+  });
+  revalidatePath("/applications");revalidatePath("/residents");revalidatePath("/documents");
+  redirect("/residents/"+created.id);
+}
+
+export async function rejectAdmissionAction(formData:FormData) {
+  const owner=await ownerOrRedirect();
+  const requestId=String(formData.get("requestId")??"");
+  await db.admissionRequest.update({where:{id:requestId},data:{status:"REJECTED",reviewedAt:new Date(),photoEncryptedContent:null,photoIv:null,photoAuthTag:null,documentEncryptedContent:null,documentIv:null,documentAuthTag:null}});
+  await db.auditEvent.create({data:{ownerId:owner.id,action:"ADMISSION_REJECTED",entityType:"AdmissionRequest",entityId:requestId}});
+  revalidatePath("/applications");
+}
+
+export async function setResidentStatusAction(formData:FormData) {
+  const owner=await ownerOrRedirect();
+  const id=String(formData.get("residentId")??"");
+  const status=String(formData.get("status")??"");
+  if(!["ACTIVE","NOTICE_GIVEN","MOVED_OUT"].includes(status)) throw new Error("Choose a valid resident status.");
+  await db.resident.update({where:{id},data:{status,moveOutAt:status==="MOVED_OUT"?new Date():null,bedId:status==="MOVED_OUT"?null:undefined}});
+  await db.auditEvent.create({data:{ownerId:owner.id,action:"RESIDENT_STATUS_CHANGED",entityType:"Resident",entityId:id,metadata:status}});
+  revalidatePath("/residents");revalidatePath("/rooms");revalidatePath("/dashboard");revalidatePath("/rent");
+}
+
+export async function assignBedAction(formData:FormData) {
+  await ownerOrRedirect();
+  const residentId=String(formData.get("residentId")??"");
+  const bedId=String(formData.get("bedId")??"");
+  const resident=await db.resident.findUnique({where:{id:residentId}});
+  const bed=bedId?await db.bed.findUnique({where:{id:bedId},include:{room:true,resident:true}}):null;
+  if(!resident||!bed||bed.room.propertyId!==resident.propertyId||bed.resident) throw new Error("Choose an available bed at this resident’s PG.");
+  await db.resident.update({where:{id:residentId},data:{bedId}});
+  revalidatePath("/residents/"+residentId);revalidatePath("/rooms");revalidatePath("/dashboard");
+}
+
+
+
+
+
