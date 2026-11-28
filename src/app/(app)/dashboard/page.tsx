@@ -22,9 +22,9 @@ export default async function DashboardPage() {
   const occupied=beds?await db.resident.count({where:{status:"ACTIVE",bedId:{not:null}}}):0;
   const dueTotal=unpaid._sum.amountDue??0;
   return <div className="page-content">
-    <div className="page-heading"><h1 className="page-title">KNG</h1></div>
+    <div className="page-heading"><h1 className="page-title">KGN</h1></div>
     <div className="metrics-grid">
-      <Metric icon={<Building2/>} label="PG properties" value={String(properties.length)} note="Your KNG locations"/>
+      <Metric icon={<Building2/>} label="PG properties" value={String(properties.length)} note="Your KGN locations"/>
       <Metric icon={<UsersRound/>} label="Current residents" value={String(activeResidents)} note="Active stays" tone="good"/>
       <Metric icon={<BedDouble/>} label="Beds available" value={String(Math.max(0,beds-occupied))} note={String(occupied)+" of "+String(beds)+" beds occupied"}/>
       <Metric icon={<IndianRupee/>} label="Rent due in 4 days" value={inr(dueTotal)} note={String(dueSoon.length)+" upcoming payment"+(dueSoon.length===1?"":"s")} tone={dueTotal?"warning":"good"}/>

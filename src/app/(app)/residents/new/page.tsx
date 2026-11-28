@@ -8,7 +8,7 @@ export const dynamic="force-dynamic";
 export default async function NewResidentPage() {
  const properties=await db.property.findMany({orderBy:{name:"asc"},include:{rooms:{orderBy:{roomNumber:"asc"},include:{beds:{include:{resident:{where:{status:"ACTIVE"},select:{id:true}}}}}}}});
  const beds=properties.flatMap(p=>p.rooms.flatMap(r=>r.beds.filter(b=>!b.resident).map(b=>({id:b.id,label:p.name+" · Room "+r.roomNumber+" · "+b.label,propertyId:p.id}))));
- return <main className="page-content"><div className="page-heading"><div><div className="eyebrow">RESIDENT INTAKE</div><h1 className="page-title">Add a resident</h1><p className="page-description">Create their KNG record, assign a bed, and set their personal rent date.</p></div><Link href="/residents" className="btn btn-secondary"><ArrowLeft/> Back</Link></div>
+ return <main className="page-content"><div className="page-heading"><div><div className="eyebrow">RESIDENT INTAKE</div><h1 className="page-title">Add a resident</h1><p className="page-description">Create their KGN record, assign a bed, and set their personal rent date.</p></div><Link href="/residents" className="btn btn-secondary"><ArrowLeft/> Back</Link></div>
  {properties.length?<form action={createResidentAction} encType="multipart/form-data" className="panel" style={{maxWidth:880,padding:22}}><div className="panel-title" style={{marginBottom:18}}>Resident details</div>
   <div className="form-grid">
    <Field label="Full name"><input className="input-control" name="fullName" required maxLength={100} autoComplete="name" placeholder="Resident’s full name"/></Field>

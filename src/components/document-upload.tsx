@@ -12,7 +12,7 @@ export function DocumentUpload({residentId}:{residentId:string}) {
    const body=await response.json();
    if(!response.ok) {setError(body.error??"Could not save this file.");return;}
    window.location.reload();
-  }catch{setError("Could not reach KNG. Check your connection and try again.");}
+  }catch{setError("Could not reach KGN. Check your connection and try again.");}
   finally{setSaving(false);}
  }
  return <form action={submit} className="upload-form">

@@ -24,8 +24,8 @@ async function handle(request:NextRequest) {
   const dueDateLabel=new Intl.DateTimeFormat("en-IN",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Kolkata"}).format(payment.dueAt);
   const room=payment.resident.bed?"Room "+payment.resident.bed.room.roomNumber+" · "+payment.resident.bed.label:"Bed unassigned";
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({
-   from,to:[owner.email],subject:"KNG rent due on "+dueDateLabel+": "+payment.resident.fullName,
-   html:"<p>Hello "+escapeHtml(owner.displayName)+",</p><p>Rent is due on <strong>"+escapeHtml(dueDateLabel)+"</strong> for <strong>"+escapeHtml(payment.resident.fullName)+"</strong>.</p><p>"+escapeHtml(payment.resident.property.name)+" · "+escapeHtml(room)+"</p><p>Amount due: <strong>₹"+String(payment.amountDue-payment.amountPaid)+"</strong></p><p>Period: "+escapeHtml(payment.period)+"</p><p>Open your KNG rent ledger to record payment.</p>",
+   from,to:[owner.email],subject:"KGN rent due on "+dueDateLabel+": "+payment.resident.fullName,
+   html:"<p>Hello "+escapeHtml(owner.displayName)+",</p><p>Rent is due on <strong>"+escapeHtml(dueDateLabel)+"</strong> for <strong>"+escapeHtml(payment.resident.fullName)+"</strong>.</p><p>"+escapeHtml(payment.resident.property.name)+" · "+escapeHtml(room)+"</p><p>Amount due: <strong>₹"+String(payment.amountDue-payment.amountPaid)+"</strong></p><p>Period: "+escapeHtml(payment.period)+"</p><p>Open your KGN rent ledger to record payment.</p>",
   })});
   if(response.ok){await db.rentReminder.update({where:{id:reminder.id},data:{status:"SENT",sentAt:new Date(),error:null}});sent++;}
   else{const detail=(await response.text()).slice(0,500);await db.rentReminder.update({where:{id:reminder.id},data:{status:"FAILED",error:detail}});}

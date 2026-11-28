@@ -2,9 +2,9 @@ import type {MetadataRoute} from "next";
 export default function manifest():MetadataRoute.Manifest {
  return {
   id:"/",
-  name:"KNG PG Manager",
-  short_name:"KNG",
-  description:"Manage KNG PG residents, rooms, and rent.",
+  name:"KGN PG Manager",
+  short_name:"KGN",
+  description:"Manage KGN PG residents, rooms, and rent.",
   start_url:"/dashboard",
   scope:"/",
   display:"standalone",

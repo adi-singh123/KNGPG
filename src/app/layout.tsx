@@ -4,9 +4,9 @@ import { AppShell } from "@/components/app-shell";
 import {PwaRegister} from "@/components/pwa-register";
 
 export const metadata: Metadata = {
-  title: { default: "KNG | PG Management", template: "%s | KNG" },
-  description: "Manage KNG PG residents, rooms, and rent.",
-  appleWebApp:{capable:true,statusBarStyle:"default",title:"KNG"},
+  title: { default: "KGN | PG Management", template: "%s | KGN" },
+  description: "Manage KGN PG residents, rooms, and rent.",
+  appleWebApp:{capable:true,statusBarStyle:"default",title:"KGN"},
 };
 
 export const viewport:Viewport={themeColor:"#202d4a",width:"device-width",initialScale:1};

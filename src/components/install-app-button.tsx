@@ -25,12 +25,12 @@ export function InstallAppButton(){
   if(result.outcome==="accepted")setInstalled(true);
  }
  return <>
-  <button className="btn btn-secondary install-app-button" type="button" onClick={install} disabled={installed} aria-label={installed?"KNG is installed":"Install KNG app"}>
+  <button className="btn btn-secondary install-app-button" type="button" onClick={install} disabled={installed} aria-label={installed?"KGN is installed":"Install KGN app"}>
    {installed?<Check aria-hidden="true"/>:<Download aria-hidden="true"/>}<span className="install-label">{installed?"Installed":"Install app"}</span>
   </button>
   {guide&&<div className="install-guide-overlay" onClick={()=>setGuide(false)}><section className="install-guide panel" role="dialog" aria-modal="true" aria-labelledby="install-guide-title" onClick={event=>event.stopPropagation()}>
-   <div className="panel-header"><div><div className="panel-title" id="install-guide-title">Install KNG</div><div className="panel-subtitle">Add KNG to your home screen for app-like access.</div></div><button className="top-icon" type="button" onClick={()=>setGuide(false)} aria-label="Close install instructions"><X/></button></div>
-   <div className="panel-body install-guide-copy">{ios?<><p><Share2/> On iPhone or iPad, tap <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.</p><p>On other browsers, open the browser menu and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p></>:<p>Open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. If that option is missing, open KNG over a secure HTTPS connection.</p>}</div>
+   <div className="panel-header"><div><div className="panel-title" id="install-guide-title">Install KGN</div><div className="panel-subtitle">Add KGN to your home screen for app-like access.</div></div><button className="top-icon" type="button" onClick={()=>setGuide(false)} aria-label="Close install instructions"><X/></button></div>
+   <div className="panel-body install-guide-copy">{ios?<><p><Share2/> On iPhone or iPad, tap <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.</p><p>On other browsers, open the browser menu and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p></>:<p>Open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. If that option is missing, open KGN over a secure HTTPS connection.</p>}</div>
   </section></div>}
  </>;
 }

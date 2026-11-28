@@ -1,6 +1,6 @@
-# KNG PG Management
+# KGN PG Management
 
-A private, mobile-responsive web app for managing the two KNG PG locations. The interface uses KNG lettering and Lucide icons; it does not show photos or decorative images. The PWA layer is intentionally deferred until the website is complete.
+A private, mobile-responsive web app for managing the two KGN PG locations. The interface uses KGN lettering and Lucide icons; it does not show photos or decorative images. The PWA layer is intentionally deferred until the website is complete.
 
 ## Included
 
@@ -39,7 +39,7 @@ A private, mobile-responsive web app for managing the two KNG PG locations. The 
    npm run dev
    ~~~
 
-   Open http://localhost:3000. The starter properties are named **KNG PG 1** and **KNG PG 2**; update their names and add rooms from the workspace.
+   Open http://localhost:3000. The starter properties are named **KGN PG 1** and **KGN PG 2**; update their names and add rooms from the workspace.
 
 ## Database changes
 

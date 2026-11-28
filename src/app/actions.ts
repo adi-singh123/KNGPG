@@ -196,7 +196,7 @@ export async function submitAdmissionAction(formData: FormData) {
   }).safeParse(Object.fromEntries(formData));
   if(!parsed.success) throw new Error("Please check the form and enter valid contact details.");
   const photo=formData.get("residentPhoto"), proof=formData.get("identityProof");
-  if(formData.get("consent")!=="on") throw new Error("Confirm that your details and files may be shared with the KNG PG owner.");
+  if(formData.get("consent")!=="on") throw new Error("Confirm that your details and files may be shared with the KGN PG owner.");
   if(!(photo instanceof File)||!(proof instanceof File)||photo.size===0||proof.size===0) throw new Error("Add a resident photo and one identity proof document.");
   const photoBytes=Buffer.from(await photo.arrayBuffer()), proofBytes=Buffer.from(await proof.arrayBuffer());
   if(photoBytes.length>2*1024*1024||proofBytes.length>5*1024*1024) throw new Error("Photo must be under 2 MB and identity proof under 5 MB.");
