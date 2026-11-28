@@ -145,7 +145,7 @@ export async function createResidentAction(formData: FormData) {
       emergencyPhone: parsed.data.emergencyPhone || null,
       notes: parsed.data.notes || null,
       documents:{create:uploads},
-      payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:parsed.data.moveInPayment>0?parsed.data.moveInPaymentMode:null}},
+      payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:null}},
     },
     include:{payments:{select:{id:true}}},
   });

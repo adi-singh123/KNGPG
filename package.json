@@ -36,7 +36,6 @@
     "prisma": "6.19.0",
     "tailwindcss": "^4.1.17",
     "tsx": "^4.19.2",
-    "typescript": "^5.8.3",
-    "lightningcss-win32-x64-msvc": "1.33.0"
+    "typescript": "^5.8.3"
   }
 }

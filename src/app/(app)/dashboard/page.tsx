@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Building2, BedDouble, UsersRound, IndianRupee, ArrowUpRight, CircleCheck } from "lucide-react";
 import { db } from "@/lib/db";
-import { ensureUpcomingRentCycles } from "@/lib/rent";
+import { ensureUpcomingRentCycles,indiaDayWindow } from "@/lib/rent";
 import { dateInIndia, dayInIndia, inr } from "@/lib/format";
 import {ResidentAvatar} from "@/components/resident-avatar";
 
@@ -10,14 +10,14 @@ export const dynamic="force-dynamic";
 export default async function DashboardPage() {
   await ensureUpcomingRentCycles();
   const now=new Date();
-  const week=new Date(now.getTime()+7*86400_000);
+  const rentWindow=indiaDayWindow(now,4);
   const [properties,activeResidents,rooms,beds,dueSoon,unpaid]=await Promise.all([
     db.property.findMany({orderBy:{name:"asc"},include:{rooms:{include:{beds:{include:{resident:{select:{id:true,status:true}}}}}}}}),
     db.resident.count({where:{status:"ACTIVE"}}),
     db.room.count(),
     db.bed.count(),
-    db.rentPayment.findMany({where:{paidAt:null,dueAt:{gte:new Date(now.getFullYear(),now.getMonth(),now.getDate()),lte:week}},include:{resident:{include:{property:true,bed:{include:{room:true}},documents:{where:{category:"RESIDENT_PHOTO"},select:{id:true},take:1}}}},orderBy:{dueAt:"asc"},take:6}),
-    db.rentPayment.aggregate({where:{paidAt:null,dueAt:{lt:week}},_sum:{amountDue:true}}),
+    db.rentPayment.findMany({where:{paidAt:null,dueAt:{gte:rentWindow.start,lt:rentWindow.end}},include:{resident:{include:{property:true,bed:{include:{room:true}},documents:{where:{category:"RESIDENT_PHOTO"},select:{id:true},take:1}}}},orderBy:{dueAt:"asc"},take:6}),
+    db.rentPayment.aggregate({where:{paidAt:null,dueAt:{gte:rentWindow.start,lt:rentWindow.end}},_sum:{amountDue:true}}),
   ]);
   const occupied=beds?await db.resident.count({where:{status:"ACTIVE",bedId:{not:null}}}):0;
   const dueTotal=unpaid._sum.amountDue??0;
@@ -27,7 +27,7 @@ export default async function DashboardPage() {
       <Metric icon={<Building2/>} label="PG properties" value={String(properties.length)} note="Your KNG locations"/>
       <Metric icon={<UsersRound/>} label="Current residents" value={String(activeResidents)} note="Active stays" tone="good"/>
       <Metric icon={<BedDouble/>} label="Beds available" value={String(Math.max(0,beds-occupied))} note={String(occupied)+" of "+String(beds)+" beds occupied"}/>
-      <Metric icon={<IndianRupee/>} label="Rent due this week" value={inr(dueTotal)} note={String(dueSoon.length)+" upcoming payment"+(dueSoon.length===1?"":"s")} tone={dueTotal?"warning":"good"}/>
+      <Metric icon={<IndianRupee/>} label="Rent due in 4 days" value={inr(dueTotal)} note={String(dueSoon.length)+" upcoming payment"+(dueSoon.length===1?"":"s")} tone={dueTotal?"warning":"good"}/>
     </div>
     <div className="eyebrow" style={{margin:"23px 0 11px"}}>YOUR PROPERTIES</div>
     <div className="property-strip">{properties.map((property)=>{

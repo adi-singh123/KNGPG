@@ -22,3 +22,5 @@
 .install-app-button{height:37px;padding:7px 10px}.install-app-button svg{width:15px;height:15px}.install-app-button:disabled{opacity:.8;cursor:default}.install-guide-overlay{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:18px;background:rgba(22,31,50,.42)}.install-guide{width:min(100%,440px);box-shadow:0 20px 60px rgba(23,35,60,.2)}.install-guide-copy p{display:flex;align-items:flex-start;gap:8px;color:#596786;font-size:13px;line-height:1.6}.install-guide-copy p svg{width:18px;height:18px;flex:none;color:#5969d3}.install-guide-copy p strong{color:#28354e}@media(max-width:760px){.install-app-button{width:36px;height:34px;padding:8px;gap:0}.install-label{display:none}}
 
 .person-avatar-photo{display:block;object-fit:cover}
+
+.rent-reminders{margin-bottom:16px}.rent-reminder-list{display:grid;gap:8px}.rent-reminder-item{margin:0}.rent-reminder-amount{margin-left:auto;color:#34415a;font-size:12px;white-space:nowrap}
