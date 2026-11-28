@@ -69,8 +69,6 @@ export async function createRoomAction(formData: FormData) {
     roomNumber: z.string().trim().min(1).max(20),
     floor: z.coerce.number().int().min(0).max(100).optional(),
     monthlyRent: z.coerce.number().int().min(0).max(1_000_000),
-    moveInPayment: z.coerce.number().int().min(0).max(1_000_000),
-    moveInPaymentMode: z.enum(["BANK","CASH","UPI","OTHER"]),
   }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) throw new Error("Please enter a room number and rent.");
   const property = await db.property.findUnique({ where: { id: parsed.data.propertyId } });
@@ -101,7 +99,6 @@ export async function createResidentAction(formData: FormData) {
     rentDueDay: z.coerce.number().int().min(1).max(31),
     monthlyRent: z.coerce.number().int().min(0).max(1_000_000),
     moveInPayment: z.coerce.number().int().min(0).max(1_000_000),
-    moveInPaymentMode: z.enum(["BANK","CASH","UPI","OTHER"]),
     securityDeposit: z.coerce.number().int().min(0).max(2_000_000),
     emergencyName: z.string().trim().max(100).optional(),
     emergencyPhone: z.string().trim().max(24).optional(),

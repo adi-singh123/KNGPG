@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {PendingSubmitButton} from "@/components/pending-submit-button";
 import { ArrowLeft, ShieldCheck, UserRoundPlus } from "lucide-react";
 import { db } from "@/lib/db";
 import { createResidentAction } from "@/app/actions";
@@ -26,7 +27,7 @@ export default async function NewResidentPage() {
    <div className="form-field" style={{gridColumn:"1 / -1"}}><label>Private notes</label><textarea className="textarea-control" name="notes" maxLength={1000} placeholder="Optional notes visible only to the owner"/></div>
   </div>
   <div className="notice-box" style={{marginTop:18}}><ShieldCheck/>Resident photo and Aadhaar proof are encrypted before they are stored in Turso. Only the owner can view or download them.</div>
-  <div className="form-footer"><Link href="/residents" className="btn btn-secondary">Cancel</Link><button className="btn btn-primary"><UserRoundPlus/> Save resident</button></div>
+  <div className="form-footer"><Link href="/residents" className="btn btn-secondary">Cancel</Link><PendingSubmitButton pendingLabel="Saving resident securely…"><UserRoundPlus/> Save resident</PendingSubmitButton></div>
  </form>:<div className="panel empty-state"><h3>Set up a PG first</h3><p>Create the property and its rooms before adding residents.</p><Link href="/properties/new" className="btn btn-primary">Add PG property</Link></div>}
  </main>;
 }

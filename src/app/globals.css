@@ -24,3 +24,5 @@
 .person-avatar-photo{display:block;object-fit:cover}
 
 .rent-reminders{margin-bottom:16px}.rent-reminder-list{display:grid;gap:8px}.rent-reminder-item{margin:0}.rent-reminder-amount{margin-left:auto;color:#34415a;font-size:12px;white-space:nowrap}
+
+.button-spinner{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:button-spin .7s linear infinite;flex:none}@keyframes button-spin{to{transform:rotate(360deg)}}.btn:disabled{opacity:.72;cursor:wait}

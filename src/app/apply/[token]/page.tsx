@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {PendingSubmitButton} from "@/components/pending-submit-button";
 import {ShieldCheck,UserRoundPlus} from "lucide-react";
 import {db} from "@/lib/db";
 import {submitAdmissionAction} from "@/app/actions";
@@ -26,7 +27,7 @@ export default async function ApplyPage({params}:{params:Promise<{token:string}>
    </div>
    <div className="notice-box"><ShieldCheck/>Your photo and proof are encrypted before they are stored. The KNG PG owner can review the submitted details and files.</div>
    <label className="consent-check"><input type="checkbox" name="consent" required/><span>I agree to share these details and files with the KNG PG owner for admission review.</span></label>
-   <button className="btn btn-primary full-mobile" style={{width:"100%"}}><UserRoundPlus/> Submit application</button>
+   <PendingSubmitButton pendingLabel="Submitting securely…" className="btn btn-primary full-mobile" style={{width:"100%"}}><UserRoundPlus/> Submit application</PendingSubmitButton>
   </form>
  </section></main>;
 }

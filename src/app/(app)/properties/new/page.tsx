@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {PendingSubmitButton} from "@/components/pending-submit-button";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { createPropertyAction } from "@/app/actions";
 export default function NewPropertyPage() {
@@ -12,7 +13,7 @@ export default function NewPropertyPage() {
     <Field label="Address"><input className="input-control" name="address" maxLength={240} placeholder="Street, area, city"/></Field>
     <Field label="Contact phone"><input className="input-control" name="contactPhone" type="tel" maxLength={24} placeholder="+91"/></Field>
    </div><div className="notice-box" style={{marginTop:18}}><Building2/>Add your rooms after creating the property. Each room starts with two beds, and you can set the monthly rent per resident.</div>
-   <div className="form-footer"><Link href="/properties" className="btn btn-secondary">Cancel</Link><button className="btn btn-primary">Save property</button></div>
+   <div className="form-footer"><Link href="/properties" className="btn btn-secondary">Cancel</Link><PendingSubmitButton pendingLabel="Saving property…">Save property</PendingSubmitButton></div>
   </form>
  </main>;
 }
