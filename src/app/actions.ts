@@ -87,71 +87,66 @@ export async function createRoomAction(formData: FormData) {
   redirect("/rooms?created=1");
 }
 
-export async function createResidentAction(formData: FormData) {
-  const owner = await ownerOrRedirect();
-  const parsed = z.object({
-    fullName: z.string().trim().min(2).max(100),
-    phone: z.string().trim().min(7).max(24),
-    email: z.union([z.string().email().max(254), z.literal("")]),
-    propertyId: z.string().min(1),
-    bedId: z.union([z.string().min(1), z.literal("")]),
-    moveInAt: z.coerce.date(),
-    rentDueDay: z.coerce.number().int().min(1).max(31),
-    monthlyRent: z.coerce.number().int().min(0).max(1_000_000),
-    moveInPayment: z.coerce.number().int().min(0).max(1_000_000),
-    securityDeposit: z.coerce.number().int().min(0).max(2_000_000),
-    emergencyName: z.string().trim().max(100).optional(),
-    emergencyPhone: z.string().trim().max(24).optional(),
-    notes: z.string().trim().max(1000).optional(),
+export type ResidentCreateState={error?:string};
+export async function createResidentAction(_:ResidentCreateState,formData:FormData):Promise<ResidentCreateState> {
+  const owner=await ownerOrRedirect();
+  const parsed=z.object({
+    fullName:z.string().trim().min(2).max(100),
+    phone:z.string().trim().min(7).max(24),
+    email:z.union([z.string().email().max(254),z.literal("")]),
+    propertyId:z.string().min(1),
+    bedId:z.union([z.string().min(1),z.literal("")]),
+    moveInAt:z.coerce.date(),
+    rentDueDay:z.coerce.number().int().min(1).max(31),
+    monthlyRent:z.coerce.number().int().min(0).max(1_000_000),
+    moveInPayment:z.coerce.number().int().min(0).max(1_000_000),
+    securityDeposit:z.coerce.number().int().min(0).max(2_000_000),
+    emergencyName:z.string().trim().max(100).optional(),
+    emergencyPhone:z.string().trim().max(24).optional(),
+    notes:z.string().trim().max(1000).optional(),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) throw new Error("Please check the resident details.");
-  if(parsed.data.moveInPayment>parsed.data.monthlyRent)throw new Error("Move-in rent payment cannot exceed monthly rent.");
-  const photo=formData.get("residentPhoto");
-  const identity=formData.get("identityProof");
-  if(!(photo instanceof File)||photo.size===0)throw new Error("Add the resident photo.");
-  if(!(identity instanceof File)||identity.size===0)throw new Error("Add the Aadhaar photo or scan.");
-  if(photo.size>2*1024*1024||identity.size>5*1024*1024)throw new Error("Resident photo must be up to 2 MB and ID proof up to 5 MB.");
-  const photoBytes=Buffer.from(await photo.arrayBuffer());
-  const identityBytes=Buffer.from(await identity.arrayBuffer());
-  const photoMime=detectImageMime(photoBytes);
-  const identityMime=detectAllowedMime(identityBytes);
-  if(!photoMime)throw new Error("Resident photo must be a valid JPEG, PNG, or HEIC image.");
-  if(!identityMime)throw new Error("ID proof must be a valid JPEG, PNG, HEIC image, or PDF.");
-  const photoEncrypted=encryptDocument(photoBytes);
-  const identityEncrypted=encryptDocument(identityBytes);
+  if(!parsed.success)return {error:"Check the required fields, rent amounts, and contact details."};
+  if(parsed.data.moveInPayment>parsed.data.monthlyRent)return {error:"Move-in rent paid cannot be greater than monthly rent."};
+  const photo=formData.get("residentPhoto"),identity=formData.get("identityProof");
+  if(!(photo instanceof File)||photo.size===0)return {error:"Choose a resident photo before saving."};
+  if(!(identity instanceof File)||identity.size===0)return {error:"Choose the Aadhaar photo or scan before saving."};
+  if(photo.size>2*1024*1024)return {error:"The resident photo must be no larger than 2 MB."};
+  if(identity.size>5*1024*1024)return {error:"The Aadhaar file must be no larger than 5 MB."};
+  const photoBytes=Buffer.from(await photo.arrayBuffer()),identityBytes=Buffer.from(await identity.arrayBuffer());
+  const photoMime=detectImageMime(photoBytes),identityMime=detectAllowedMime(identityBytes);
+  if(!photoMime)return {error:"The resident photo must be a JPEG, PNG, or HEIC image."};
+  if(!identityMime)return {error:"The Aadhaar file must be a JPEG, PNG, HEIC image, or PDF."};
+  let photoEncrypted,identityEncrypted;
+  try {photoEncrypted=encryptDocument(photoBytes);identityEncrypted=encryptDocument(identityBytes);}
+  catch(error){console.error("Resident document encryption failed",error);return {error:"Secure document storage is unavailable. Check the deployment encryption-key configuration."};}
   const uploads=[
     {category:"RESIDENT_PHOTO",originalName:cleanFileName(photo.name),mimeType:photoMime,byteSize:photoBytes.length,encryptedContent:photoEncrypted.content,iv:photoEncrypted.iv,authTag:photoEncrypted.authTag},
     {category:"IDENTITY_PROOF",originalName:cleanFileName(identity.name),mimeType:identityMime,byteSize:identityBytes.length,encryptedContent:identityEncrypted.content,iv:identityEncrypted.iv,authTag:identityEncrypted.authTag},
   ];
-  if (parsed.data.bedId) {
-    const bed = await db.bed.findUnique({ where: { id: parsed.data.bedId }, include: { room: true, resident: true } });
-    if (!bed || bed.room.propertyId !== parsed.data.propertyId || bed.resident) throw new Error("That bed is not available at the selected PG.");
+  try {
+    await db.$transaction(async tx=>{
+      if(parsed.data.bedId){
+        const bed=await tx.bed.findUnique({where:{id:parsed.data.bedId},include:{room:true,resident:true}});
+        if(!bed||bed.room.propertyId!==parsed.data.propertyId||bed.resident)throw new Error("That bed is no longer available at the selected PG.");
+      }
+      const resident=await tx.resident.create({data:{
+        fullName:parsed.data.fullName,phone:parsed.data.phone,email:parsed.data.email||null,
+        propertyId:parsed.data.propertyId,bedId:parsed.data.bedId||null,moveInAt:parsed.data.moveInAt,
+        rentDueDay:parsed.data.rentDueDay,monthlyRent:parsed.data.monthlyRent,securityDeposit:parsed.data.securityDeposit,
+        emergencyName:parsed.data.emergencyName||null,emergencyPhone:parsed.data.emergencyPhone||null,notes:parsed.data.notes||null,
+        documents:{create:uploads},
+        payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:null}},
+      },include:{payments:{select:{id:true}}}});
+      await tx.auditEvent.create({data:{ownerId:owner.id,action:"RESIDENT_CREATED",entityType:"Resident",entityId:resident.id}});
+      if(parsed.data.moveInPayment>0)await tx.auditEvent.create({data:{ownerId:owner.id,action:"MOVE_IN_RENT_RECORDED",entityType:"RentPayment",entityId:resident.payments[0]?.id}});
+    });
+  } catch(error){
+    console.error("Resident creation failed",error);
+    return {error:error instanceof Error&&error.message==="That bed is no longer available at the selected PG."?error.message:"Could not save the resident to the database. Please retry; no record was saved."};
   }
-  const resident = await db.resident.create({
-    data: {
-      fullName: parsed.data.fullName,
-      phone: parsed.data.phone,
-      email: parsed.data.email || null,
-      propertyId: parsed.data.propertyId,
-      bedId: parsed.data.bedId || null,
-      moveInAt: parsed.data.moveInAt,
-      rentDueDay: parsed.data.rentDueDay,
-      monthlyRent: parsed.data.monthlyRent,
-      securityDeposit: parsed.data.securityDeposit,
-      emergencyName: parsed.data.emergencyName || null,
-      emergencyPhone: parsed.data.emergencyPhone || null,
-      notes: parsed.data.notes || null,
-      documents:{create:uploads},
-      payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:null}},
-    },
-    include:{payments:{select:{id:true}}},
-  });
-  await db.auditEvent.create({ data: { ownerId: owner.id, action: "RESIDENT_CREATED", entityType: "Resident", entityId: resident.id } });
-  if(parsed.data.moveInPayment>0)await db.auditEvent.create({data:{ownerId:owner.id,action:"MOVE_IN_RENT_RECORDED",entityType:"RentPayment",entityId:resident.payments[0]?.id}});
-  revalidatePath("/residents"); revalidatePath("/rooms"); revalidatePath("/dashboard"); revalidatePath("/rent");
+  revalidatePath("/residents");revalidatePath("/rooms");revalidatePath("/dashboard");revalidatePath("/rent");
   redirect("/residents?created=1");
 }
-
 export async function markPaymentPaidAction(formData: FormData) {
   const owner = await ownerOrRedirect();
   const paymentId = String(formData.get("paymentId") ?? "");
