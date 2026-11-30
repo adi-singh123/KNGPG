@@ -112,6 +112,7 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
   if(!(identity instanceof File)||identity.size===0)return {error:"Choose the Aadhaar photo or scan before saving."};
   if(photo.size>2*1024*1024)return {error:"The resident photo must be no larger than 2 MB."};
   if(identity.size>5*1024*1024)return {error:"The Aadhaar file must be no larger than 5 MB."};
+  if(photo.size+identity.size>3_500*1024)return {error:"Together, the resident photo and Aadhaar file must be under 3.5 MB. Choose smaller files and retry."};
   const photoBytes=Buffer.from(await photo.arrayBuffer()),identityBytes=Buffer.from(await identity.arrayBuffer());
   const photoMime=detectImageMime(photoBytes),identityMime=detectAllowedMime(identityBytes);
   if(!photoMime)return {error:"The resident photo must be a JPEG, PNG, or HEIC image."};
