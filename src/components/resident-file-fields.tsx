@@ -23,15 +23,17 @@ function FileField({id,name,label,accept,file,onChange,maxBytes,maxEdge,hint}:{i
   const selected=input.files?.[0]??null;
   if(!selected){onChange(null);setError("");return;}
   setError("");
-  if(selected.type.startsWith("image/")&&selected.size>maxBytes){
+  const heic=isHeicFile(selected);
+  if(heic||(selected.type.startsWith("image/")&&selected.size>maxBytes)){
    setProcessing(true);
-   input.setCustomValidity("Wait while this image is optimized for upload.");
+   input.setCustomValidity("Wait while this photo is prepared for upload.");
    try{
-    const optimized=await optimizeImage(selected,maxBytes,maxEdge);
+    const jpeg=heic?await convertHeicToJpeg(selected):selected;
+    const optimized=await optimizeImage(jpeg,maxBytes,maxEdge);
     if(optimized.size>maxBytes){input.value="";onChange(null);setError("This image is still too large after optimization. Try taking a closer photo or choose a smaller file.");return;}
     const transfer=new DataTransfer();transfer.items.add(optimized);input.files=transfer.files;onChange(optimized);
    }catch{
-    input.value="";onChange(null);setError("This image could not be optimized. Choose a JPEG or PNG photo and try again.");
+    input.value="";onChange(null);setError(heic?"This HEIC photo could not be opened. In your camera settings, choose ‘Most compatible’, then take the photo again.":"This image could not be optimized. Choose a JPEG or PNG photo and try again.");
    }finally{input.setCustomValidity("");setProcessing(false);}
    return;
   }
@@ -40,8 +42,15 @@ function FileField({id,name,label,accept,file,onChange,maxBytes,maxEdge,hint}:{i
  }
  return <div className="form-field resident-file-field" style={{gridColumn:"1 / -1"}}><label htmlFor={id}>{label}</label><input id={id} className="input-control" name={name} type="file" required accept={accept} capture="environment" onChange={selectFile}/><span className="field-hint">{processing?"Optimizing photo for a reliable upload…":hint}</span>{error&&<span className="field-error" role="alert">{error}</span>}{file&&<div className="resident-file-preview">{preview?<img src={preview} alt={label+" preview"}/>:<span className="resident-file-preview-icon">PDF</span>}<span><strong>{file.name}</strong><small>{(file.size/1024).toFixed(0)} KB · {file.size<=maxBytes?"ready to upload":"too large"}</small></span></div>}</div>;
 }
+function isHeicFile(file:File){return /\.(heic|heif)$/i.test(file.name)||/image\/(heic|heif)/i.test(file.type);}
+async function convertHeicToJpeg(file:File):Promise<File>{
+ const {heicTo}=await import("heic-to");
+ const blob=await heicTo({blob:file,type:"image/jpeg",quality:0.9});
+ const base=file.name.replace(/\.[^.]+$/,"" )||"resident-photo";
+ return new File([blob],base+".jpg",{type:"image/jpeg",lastModified:Date.now()});
+}
 async function optimizeImage(file:File,maxBytes:number,maxEdge:number):Promise<File>{
- if(file.size<=maxBytes)return file;
+ if(file.size<=maxBytes&&file.type!=="image/heic"&&file.type!=="image/heif")return file;
  const bitmap=await createImageBitmap(file);
  let scale=Math.min(1,maxEdge/Math.max(bitmap.width,bitmap.height));
  try{
