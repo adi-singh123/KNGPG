@@ -96,6 +96,9 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
     email:z.union([z.string().email().max(254),z.literal("")]),
     propertyId:z.string().min(1),
     bedId:z.union([z.string().min(1),z.literal("")]),
+    newRoomNumber:z.string().trim().max(20).optional(),
+    newRoomFloor:z.union([z.literal(""),z.coerce.number().int().min(0).max(100)]).optional(),
+    newRoomBed:z.enum(["Bed 1","Bed 2"]).optional(),
     moveInAt:z.coerce.date(),
     rentDueDay:z.coerce.number().int().min(1).max(31),
     monthlyRent:z.coerce.number().int().min(0).max(1_000_000),
@@ -106,6 +109,8 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
     notes:z.string().trim().max(1000).optional(),
   }).safeParse(Object.fromEntries(formData));
   if(!parsed.success)return {error:"Check the required fields, rent amounts, and contact details."};
+  const isCreatingRoom=parsed.data.bedId==="__new_room__";
+  if(isCreatingRoom&&!parsed.data.newRoomNumber)return {error:"Enter a room number to create the room."};
   if(parsed.data.moveInPayment>parsed.data.monthlyRent)return {error:"Move-in rent paid cannot be greater than monthly rent."};
   const photo=formData.get("residentPhoto"),identity=formData.get("identityProof");
   if(!(photo instanceof File)||photo.size===0)return {error:"Choose a resident photo before saving."};
@@ -126,13 +131,27 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
   ];
   try {
     await db.$transaction(async tx=>{
-      if(parsed.data.bedId){
-        const bed=await tx.bed.findUnique({where:{id:parsed.data.bedId},include:{room:true,resident:true}});
+      let assignedBedId=parsed.data.bedId||null;
+      if(isCreatingRoom){
+        const roomNumber=parsed.data.newRoomNumber!;
+        const existingRoom=await tx.room.findFirst({where:{propertyId:parsed.data.propertyId,roomNumber},select:{id:true}});
+        if(existingRoom)throw new Error("A room with this number already exists in the selected PG. Choose another room number.");
+        const room=await tx.room.create({data:{
+          propertyId:parsed.data.propertyId,roomNumber,
+          floor:parsed.data.newRoomFloor===""?null:parsed.data.newRoomFloor,
+          monthlyRent:parsed.data.monthlyRent,
+          beds:{create:[{label:"Bed 1"},{label:"Bed 2"}]},
+        },include:{beds:true}});
+        assignedBedId=room.beds.find(bed=>bed.label===(parsed.data.newRoomBed||"Bed 1"))?.id??null;
+        if(!assignedBedId)throw new Error("Could not create a bed for the new room. Please retry.");
+        await tx.auditEvent.create({data:{ownerId:owner.id,action:"ROOM_CREATED",entityType:"Room",metadata:roomNumber}});
+      }else if(assignedBedId){
+        const bed=await tx.bed.findUnique({where:{id:assignedBedId},include:{room:true,resident:true}});
         if(!bed||bed.room.propertyId!==parsed.data.propertyId||bed.resident)throw new Error("That bed is no longer available at the selected PG.");
       }
       const resident=await tx.resident.create({data:{
         fullName:parsed.data.fullName,phone:parsed.data.phone,email:parsed.data.email||null,
-        propertyId:parsed.data.propertyId,bedId:parsed.data.bedId||null,moveInAt:parsed.data.moveInAt,
+        propertyId:parsed.data.propertyId,bedId:assignedBedId==="__new_room__"?null:assignedBedId,moveInAt:parsed.data.moveInAt,
         rentDueDay:parsed.data.rentDueDay,monthlyRent:parsed.data.monthlyRent,securityDeposit:parsed.data.securityDeposit,
         emergencyName:parsed.data.emergencyName||null,emergencyPhone:parsed.data.emergencyPhone||null,notes:parsed.data.notes||null,
         documents:{create:uploads},
@@ -143,7 +162,9 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
     });
   } catch(error){
     console.error("Resident creation failed",error);
-    return {error:error instanceof Error&&error.message==="That bed is no longer available at the selected PG."?error.message:"Could not save the resident to the database. Please retry; no record was saved."};
+    const message=error instanceof Error?error.message:"";
+    if(message==="That bed is no longer available at the selected PG."||message==="A room with this number already exists in the selected PG. Choose another room number."||message==="Could not create a bed for the new room. Please retry.")return {error:message};
+    return {error:"Could not save the resident to the database. Please retry; no record was saved."};
   }
   revalidatePath("/residents");revalidatePath("/rooms");revalidatePath("/dashboard");revalidatePath("/rent");
   redirect("/residents?created=1");
