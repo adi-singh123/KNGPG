@@ -20,15 +20,15 @@ export async function ensureUpcomingRentCycles() {
  const indiaNow=new Date(now.getTime()+INDIA_OFFSET);
  const currentPeriod=periodOf(indiaNow);
  const {start,end}=indiaDayWindow(now,4);
- const residents=await db.resident.findMany({where:{status:"ACTIVE"},select:{id:true,rentDueDay:true,monthlyRent:true,moveInAt:true}});
+ const residents=await db.resident.findMany({where:{status:"ACTIVE"},select:{id:true,monthlyRent:true,moveInAt:true}});
  const rows=[];
  for(const resident of residents) {
   for(let offset=0;offset<2;offset++) {
    const month=new Date(Date.UTC(indiaNow.getUTCFullYear(),indiaNow.getUTCMonth()+offset,1));
-   const due=dueDate(month.getUTCFullYear(),month.getUTCMonth(),resident.rentDueDay);
+   const due=dueDate(month.getUTCFullYear(),month.getUTCMonth(),resident.moveInAt.getUTCDate());
    if(due<resident.moveInAt)continue;
    if(offset===0||periodOf(due)===currentPeriod||due>=start&&due<end)rows.push({residentId:resident.id,period:periodOf(due),dueAt:due,amountDue:resident.monthlyRent});
   }
  }
- if(rows.length)await db.$transaction(rows.map(row=>db.rentPayment.upsert({where:{residentId_period:{residentId:row.residentId,period:row.period}},update:{},create:row})));
+ if(rows.length)await db.$transaction(rows.map(row=>db.rentPayment.upsert({where:{residentId_period:{residentId:row.residentId,period:row.period}},update:{dueAt:row.dueAt},create:row})));
 }

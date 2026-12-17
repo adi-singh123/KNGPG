@@ -100,7 +100,6 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
     newRoomFloor:z.union([z.literal(""),z.coerce.number().int().min(0).max(100)]).optional(),
     newRoomBed:z.enum(["Bed 1","Bed 2"]).optional(),
     moveInAt:z.coerce.date(),
-    rentDueDay:z.coerce.number().int().min(1).max(31),
     monthlyRent:z.coerce.number().int().min(0).max(1_000_000),
     moveInPayment:z.coerce.number().int().min(0).max(1_000_000),
     securityDeposit:z.coerce.number().int().min(0).max(2_000_000),
@@ -152,7 +151,7 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
       const resident=await tx.resident.create({data:{
         fullName:parsed.data.fullName,phone:parsed.data.phone,email:parsed.data.email||null,
         propertyId:parsed.data.propertyId,bedId:assignedBedId==="__new_room__"?null:assignedBedId,moveInAt:parsed.data.moveInAt,
-        rentDueDay:parsed.data.rentDueDay,monthlyRent:parsed.data.monthlyRent,securityDeposit:parsed.data.securityDeposit,
+        rentDueDay:parsed.data.moveInAt.getUTCDate(),monthlyRent:parsed.data.monthlyRent,securityDeposit:parsed.data.securityDeposit,
         emergencyName:parsed.data.emergencyName||null,emergencyPhone:parsed.data.emergencyPhone||null,notes:parsed.data.notes||null,
         documents:{create:uploads},
         payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:null}},
@@ -237,14 +236,15 @@ export async function approveAdmissionAction(formData:FormData) {
   const request=await db.admissionRequest.findUnique({where:{id:requestId}});
   if(!request||request.status!=="SUBMITTED"||!request.fullName||!request.phone||!request.propertyId) throw new Error("This admission form is not ready to approve.");
   const monthlyRent=Number(formData.get("monthlyRent")??0);
-  const rentDueDay=Number(formData.get("rentDueDay")??request.preferredMoveIn?.getDate()??1);
+  const moveInAt=request.preferredMoveIn??new Date();
+  const rentDueDay=moveInAt.getUTCDate();
   const bedId=String(formData.get("bedId")??"");
-  if(!Number.isInteger(monthlyRent)||monthlyRent<0||monthlyRent>1000000||!Number.isInteger(rentDueDay)||rentDueDay<1||rentDueDay>31) throw new Error("Enter a valid rent amount and due day.");
+  if(!Number.isInteger(monthlyRent)||monthlyRent<0||monthlyRent>1000000) throw new Error("Enter a valid rent amount.");
   if(bedId){const bed=await db.bed.findUnique({where:{id:bedId},include:{room:true,resident:true}});if(!bed||bed.room.propertyId!==request.propertyId||bed.resident)throw new Error("Choose an available bed at the selected PG.");}
   const created=await db.$transaction(async tx=>{
     const resident=await tx.resident.create({data:{
       fullName:request.fullName!,phone:request.phone!,email:request.email,propertyId:request.propertyId!,bedId:bedId||null,
-      moveInAt:request.preferredMoveIn??new Date(),rentDueDay,
+      moveInAt,rentDueDay,
       monthlyRent,securityDeposit:0,emergencyName:request.emergencyName,emergencyPhone:request.emergencyPhone,
     }});
     if(request.photoEncryptedContent&&request.photoIv&&request.photoAuthTag&&request.photoName&&request.photoMimeType&&request.photoByteSize) await tx.residentDocument.create({data:{
