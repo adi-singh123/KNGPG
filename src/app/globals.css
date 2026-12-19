@@ -34,3 +34,5 @@
 .form-error-box{margin:0 0 16px;padding:12px 14px;border:1px solid #f1c8c3;border-radius:9px;background:#fff4f2;color:#a33c32;font-size:13px;line-height:1.5}
 
 .field-error{color:#a33c32;font-size:12px;line-height:1.45}.resident-file-preview small{display:block}
+
+.metric-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:14px}.metric-breakdown-item{min-width:0;padding:8px 7px;border-radius:8px;background:#f8f9fc;text-align:center}.metric-breakdown-value{font-size:18px;font-weight:730;letter-spacing:-.035em;color:#1e2a43}.metric-breakdown-label{margin-top:3px;font-size:10px;color:#748098;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

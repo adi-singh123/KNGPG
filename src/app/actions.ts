@@ -101,16 +101,11 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
     newRoomBed:z.enum(["Bed 1","Bed 2"]).optional(),
     moveInAt:z.coerce.date(),
     monthlyRent:z.coerce.number().int().min(0).max(1_000_000),
-    moveInPayment:z.coerce.number().int().min(0).max(1_000_000),
-    securityDeposit:z.coerce.number().int().min(0).max(2_000_000),
-    emergencyName:z.string().trim().max(100).optional(),
-    emergencyPhone:z.string().trim().max(24).optional(),
     notes:z.string().trim().max(1000).optional(),
   }).safeParse(Object.fromEntries(formData));
   if(!parsed.success)return {error:"Check the required fields, rent amounts, and contact details."};
   const isCreatingRoom=parsed.data.bedId==="__new_room__";
   if(isCreatingRoom&&!parsed.data.newRoomNumber)return {error:"Enter a room number to create the room."};
-  if(parsed.data.moveInPayment>parsed.data.monthlyRent)return {error:"Move-in rent paid cannot be greater than monthly rent."};
   const photo=formData.get("residentPhoto"),identity=formData.get("identityProof");
   if(!(photo instanceof File)||photo.size===0)return {error:"Choose a resident photo before saving."};
   if(!(identity instanceof File)||identity.size===0)return {error:"Choose the Aadhaar photo or scan before saving."};
@@ -151,13 +146,12 @@ export async function createResidentAction(_:ResidentCreateState,formData:FormDa
       const resident=await tx.resident.create({data:{
         fullName:parsed.data.fullName,phone:parsed.data.phone,email:parsed.data.email||null,
         propertyId:parsed.data.propertyId,bedId:assignedBedId==="__new_room__"?null:assignedBedId,moveInAt:parsed.data.moveInAt,
-        rentDueDay:parsed.data.moveInAt.getUTCDate(),monthlyRent:parsed.data.monthlyRent,securityDeposit:parsed.data.securityDeposit,
-        emergencyName:parsed.data.emergencyName||null,emergencyPhone:parsed.data.emergencyPhone||null,notes:parsed.data.notes||null,
+        rentDueDay:parsed.data.moveInAt.getUTCDate(),monthlyRent:parsed.data.monthlyRent,securityDeposit:0,
+        emergencyName:null,emergencyPhone:null,notes:parsed.data.notes||null,
         documents:{create:uploads},
-        payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent,amountPaid:parsed.data.moveInPayment,paidAt:parsed.data.moveInPayment>0&&parsed.data.moveInPayment>=parsed.data.monthlyRent?parsed.data.moveInAt:null,paymentMode:null}},
-      },include:{payments:{select:{id:true}}}});
+        payments:{create:{period:periodOf(parsed.data.moveInAt),dueAt:parsed.data.moveInAt,amountDue:parsed.data.monthlyRent}},
+      }});
       await tx.auditEvent.create({data:{ownerId:owner.id,action:"RESIDENT_CREATED",entityType:"Resident",entityId:resident.id}});
-      if(parsed.data.moveInPayment>0)await tx.auditEvent.create({data:{ownerId:owner.id,action:"MOVE_IN_RENT_RECORDED",entityType:"RentPayment",entityId:resident.payments[0]?.id}});
     });
   } catch(error){
     console.error("Resident creation failed",error);
