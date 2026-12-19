@@ -87,6 +87,28 @@ export async function createRoomAction(formData: FormData) {
   redirect("/rooms?created=1");
 }
 
+export type RoomNumberState={error?:string;success?:boolean};
+export async function updateRoomNumberAction(_:RoomNumberState,formData:FormData):Promise<RoomNumberState> {
+  const owner=await ownerOrRedirect();
+  const parsed=z.object({roomId:z.string().min(1),roomNumber:z.string().trim().min(1).max(20)}).safeParse(Object.fromEntries(formData));
+  if(!parsed.success)return {error:"Enter a valid room number."};
+  const room=await db.room.findUnique({where:{id:parsed.data.roomId},select:{id:true,propertyId:true,roomNumber:true}});
+  if(!room)return {error:"Room not found."};
+  const duplicate=await db.room.findFirst({where:{propertyId:room.propertyId,roomNumber:parsed.data.roomNumber,id:{not:room.id}},select:{id:true}});
+  if(duplicate)return {error:"That room number is already used in this PG."};
+  try {
+    await db.$transaction([
+      db.room.update({where:{id:room.id},data:{roomNumber:parsed.data.roomNumber}}),
+      db.auditEvent.create({data:{ownerId:owner.id,action:"ROOM_NUMBER_UPDATED",entityType:"Room",entityId:room.id,metadata:room.roomNumber+" → "+parsed.data.roomNumber}}),
+    ]);
+  } catch(error) {
+    if(typeof error==="object"&&error!==null&&"code" in error&&error.code==="P2002")return {error:"That room number is already used in this PG."};
+    return {error:"Could not update the room number. Please try again."};
+  }
+  revalidatePath("/rooms");revalidatePath("/dashboard");revalidatePath("/residents");
+  return {success:true};
+}
+
 export type ResidentCreateState={error?:string};
 export async function createResidentAction(_:ResidentCreateState,formData:FormData):Promise<ResidentCreateState> {
   const owner=await ownerOrRedirect();
@@ -284,6 +306,45 @@ export async function assignBedAction(formData:FormData) {
   if(!resident||!bed||bed.room.propertyId!==resident.propertyId||bed.resident) throw new Error("Choose an available bed at this resident’s PG.");
   await db.resident.update({where:{id:residentId},data:{bedId}});
   revalidatePath("/residents/"+residentId);revalidatePath("/rooms");revalidatePath("/dashboard");
+}
+
+export async function updateResidentDetailsAction(_: {error?:string},formData:FormData):Promise<{error?:string}> {
+  const owner=await ownerOrRedirect();
+  const parsed=z.object({
+    residentId:z.string().min(1),
+    fullName:z.string().trim().min(2).max(100),
+    phone:z.string().trim().min(7).max(24),
+    email:z.union([z.string().email().max(254),z.literal("")]),
+    propertyId:z.string().min(1),
+    bedId:z.union([z.string().min(1),z.literal("")]),
+    moveInAt:z.coerce.date(),
+    monthlyRent:z.coerce.number().int().min(0).max(1_000_000),
+    securityDeposit:z.coerce.number().int().min(0).max(1_000_000),
+    emergencyName:z.string().trim().max(100).optional(),
+    emergencyPhone:z.string().trim().max(24).optional(),
+    notes:z.string().trim().max(1000).optional(),
+  }).safeParse(Object.fromEntries(formData));
+  if(!parsed.success)return {error:"Check the resident details and enter valid values."};
+  const {residentId,...fields}=parsed.data;
+  const resident=await db.resident.findUnique({where:{id:residentId},select:{id:true}});
+  if(!resident)return {error:"Resident record not found."};
+  const property=await db.property.findUnique({where:{id:fields.propertyId},select:{id:true}});
+  if(!property)return {error:"Choose a valid PG property."};
+  if(fields.bedId){
+    const bed=await db.bed.findUnique({where:{id:fields.bedId},include:{room:true,resident:true}});
+    if(!bed||bed.room.propertyId!==fields.propertyId||(bed.resident&&bed.resident.id!==residentId))return {error:"That bed is no longer available in the selected PG."};
+  }
+  await db.$transaction([
+    db.resident.update({where:{id:residentId},data:{
+      fullName:fields.fullName,phone:fields.phone,email:fields.email||null,propertyId:fields.propertyId,bedId:fields.bedId||null,
+      moveInAt:fields.moveInAt,rentDueDay:fields.moveInAt.getUTCDate(),monthlyRent:fields.monthlyRent,
+      securityDeposit:fields.securityDeposit,emergencyName:fields.emergencyName||null,
+      emergencyPhone:fields.emergencyPhone||null,notes:fields.notes||null,
+    }}),
+    db.auditEvent.create({data:{ownerId:owner.id,action:"RESIDENT_DETAILS_UPDATED",entityType:"Resident",entityId:residentId}}),
+  ]);
+  revalidatePath("/residents");revalidatePath("/residents/"+residentId);revalidatePath("/documents");revalidatePath("/dashboard");revalidatePath("/rent");
+  redirect("/residents/"+residentId+"?updated=1");
 }
 
 

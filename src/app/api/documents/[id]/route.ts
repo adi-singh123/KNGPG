@@ -15,7 +15,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
   const headers:Record<string,string>={
    "Content-Type":document.mimeType,
    "Content-Length":String(bytes.length),
-   "Content-Disposition":(document.category==="RESIDENT_PHOTO"?"inline":"attachment")+"; filename=\""+cleanFileName(document.originalName)+"\"",
+   "Content-Disposition":(request.nextUrl.searchParams.get("download")==="1"?"attachment":document.category==="RESIDENT_PHOTO"?"inline":"attachment")+"; filename=\""+cleanFileName(document.originalName)+"\"",
    "Cache-Control":"private, no-store, max-age=0",
    "X-Content-Type-Options":"nosniff",
   };
