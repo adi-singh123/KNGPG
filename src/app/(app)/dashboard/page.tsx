@@ -22,8 +22,8 @@ export default async function DashboardPage() {
   });
   const activeResidents=propertyStats.reduce((sum,property)=>sum+property.residents,0);
   const availableBeds=propertyStats.reduce((sum,property)=>sum+property.bedsAvailable,0);
-  const residentColumns=[{label:propertyStats[0]?.label??"PG 1",value:propertyStats[0]?.residents??0},{label:propertyStats[1]?.label??"PG 2",value:propertyStats[1]?.residents??0},{label:"Total",value:activeResidents}];
-  const bedColumns=[{label:propertyStats[0]?.label??"PG 1",value:propertyStats[0]?.bedsAvailable??0},{label:propertyStats[1]?.label??"PG 2",value:propertyStats[1]?.bedsAvailable??0},{label:"Total",value:availableBeds}];
+  const residentColumns=[{label:"1",value:propertyStats[0]?.residents??0},{label:"2",value:propertyStats[1]?.residents??0},{label:"Total",value:activeResidents}];
+  const bedColumns=[{label:"1",value:propertyStats[0]?.bedsAvailable??0},{label:"2",value:propertyStats[1]?.bedsAvailable??0},{label:"Total",value:availableBeds}];
   const dueTotal=unpaid._sum.amountDue??0;
   return <div className="page-content">
     <div className="page-heading"><h1 className="page-title">KGN</h1></div>
